@@ -94,10 +94,12 @@ geode::Result<> Circle::drawIntoDrawNode(DrawNodeExtension* node, cocos2d::ccCol
 }
 
 geode::Result<GameObject*> Triangle::addAsGameObject(LevelEditorLayer* editorLayer, int colorID) const {
-    // The game object we have has points at (0, 0), (1, 0) and (1, 1)
-    // We need to find the affine transform that transforms this object into our triangle
-    static constexpr int TRIANGLE_OBJECT_ID = 693;
+    // Object 3803 is an isosceles triangle with normalized vertices
+    // at (0, 0), (1, 0) and (0.5, 1).
+    // Its native size requires a 1.9 scale correction to fit the grid.
+    static constexpr int TRIANGLE_OBJECT_ID = 3803;
     static constexpr float TRIANGLE_OBJECT_SCALE = 30.f;
+    static constexpr float TRIANGLE_SCALE_CORRECTION = 1.9f;
 
     // Thank you flowvix!
     auto p1 = this->p1 / TRIANGLE_OBJECT_SCALE;
@@ -120,23 +122,37 @@ geode::Result<GameObject*> Triangle::addAsGameObject(LevelEditorLayer* editorLay
         p3 += (p3 - centroid).normalize() * padding;
     }
 
-    auto const pos = (p3 + p2) / 2.0;
-    auto const mat = Mat2(p2-p1, p3-p1) * Mat2::fromAngle(M_PI * -0.5);
-    Point const i = mat.data[0];
-    Point const j = mat.data[1];
-    auto const iAngle = i.angleTo({1.0, 0.0});
-    auto const jAngle = j.angleTo({0.0, 1.0});
+    // Treat p1 as the apex and p2/p3 as the base vertices.
+    auto const baseMid = (p2 + p3) / 2.0;
+
+    // calculate the transformed center of object 3803.
+    auto const pos = (p1 + baseMid) / 2.0;
+
+    // calculate the transformed horizontal and vertical axes.
+    Point const i = p3 - p2;
+    Point const j = p1 - baseMid;
+
+    auto const iAngle = i.angleTo({ 1.0, 0.0 });
+    auto const jAngle = j.angleTo({ 0.0, 1.0 });
     auto const iLen = i.getLength();
     auto const jLen = j.getLength();
 
-    if (iLen < 0.001f || jLen < 0.001f) return Err("Scale too small"); // Prevent scale reset
+    if (iLen < 0.001f || jLen < 0.001f) {
+        return Err("Scale too small");
+    }
 
-    auto object = editorLayer->createObject(TRIANGLE_OBJECT_ID, pos * 30.0, false);
+    auto object = editorLayer->createObject(
+        TRIANGLE_OBJECT_ID,
+        pos * TRIANGLE_OBJECT_SCALE,
+        false
+    );
 
     object->setRotationX(std::fmod(jAngle * 180.0f / M_PI + 360.f, 360.f));
     object->setRotationY(std::fmod(iAngle * 180.0f / M_PI + 360.f, 360.f));
-    object->updateCustomScaleX(iLen);
-    object->updateCustomScaleY(jLen);
+
+    // apply the native size correction for 3803.
+    object->updateCustomScaleX(iLen * TRIANGLE_SCALE_CORRECTION);
+    object->updateCustomScaleY(jLen * TRIANGLE_SCALE_CORRECTION);
 
     if (object->m_baseColor) {
         object->m_baseColor->m_colorID = colorID;
@@ -155,9 +171,9 @@ geode::Result<> Triangle::drawIntoDrawNode(DrawNodeExtension* node, cocos2d::ccC
     node->drawPolygon(
         std::array<cocos2d::CCPoint, 3>{
             {p1, p2, p3}
-        }.data(), 3,
+    }.data(), 3,
         ccc4FFromccc3B(color)
-    );
+        );
 
     return Ok();
 }
