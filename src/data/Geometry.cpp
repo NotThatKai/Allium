@@ -94,11 +94,18 @@ geode::Result<> Circle::drawIntoDrawNode(DrawNodeExtension* node, cocos2d::ccCol
 }
 
 geode::Result<GameObject*> Triangle::addAsGameObject(LevelEditorLayer* editorLayer, int colorID) const {
+    if (Mod::get()->getSettingValue<bool>("triangle-type")) {
+        return addAsIsoscelesGameObject(editorLayer, colorID);
+    }
+    return addAsRightGameObject(editorLayer, colorID);
+}
+
+geode::Result<GameObject*> Triangle::addAsIsoscelesGameObject(LevelEditorLayer* editorLayer, int colorID) const {
     // Object 3803 is an isosceles triangle with normalized vertices
-    // at (0, 0), (1, 0) and (0.5, 1).
-    // Its native size requires a 1.9 scale correction to fit the grid.
+    // at (0, 0), (1, 0) and (0.5, 1)
     static constexpr int TRIANGLE_OBJECT_ID = 3803;
     static constexpr float TRIANGLE_OBJECT_SCALE = 30.f;
+    // dumb fix for the triangle to require a *1.9 scale correction to fit the grid.
     static constexpr float TRIANGLE_SCALE_CORRECTION = 1.9f;
 
     // Thank you flowvix!
@@ -153,6 +160,64 @@ geode::Result<GameObject*> Triangle::addAsGameObject(LevelEditorLayer* editorLay
     // apply the native size correction for 3803.
     object->updateCustomScaleX(iLen * TRIANGLE_SCALE_CORRECTION);
     object->updateCustomScaleY(jLen * TRIANGLE_SCALE_CORRECTION);
+
+    if (object->m_baseColor) {
+        object->m_baseColor->m_colorID = colorID;
+        object->m_updateParents = true;
+    }
+    if (object->m_detailColor) {
+        object->m_detailColor->m_colorID = colorID;
+        object->m_updateParents = true;
+    }
+
+    editorLayer->m_undoObjects->removeLastObject();
+    return Ok(object);
+}
+
+geode::Result<GameObject*> Triangle::addAsRightGameObject(LevelEditorLayer* editorLayer, int colorID) const {
+    // The game object we have has points at (0, 0), (1, 0) and (1, 1)
+    // We need to find the affine transform that transforms this object into our triangle
+    static constexpr int TRIANGLE_OBJECT_ID = 693;
+    static constexpr float TRIANGLE_OBJECT_SCALE = 30.f;
+
+    // Thank you flowvix!
+    auto p1 = this->p1 / TRIANGLE_OBJECT_SCALE;
+    auto p2 = this->p2 / TRIANGLE_OBJECT_SCALE;
+    auto p3 = this->p3 / TRIANGLE_OBJECT_SCALE;
+
+    float paddingPercent = Mod::get()->getSettingValue<float>("triangle-padding");
+
+    if (paddingPercent != 0) {
+        auto const e1 = p2 - p1;
+        auto const e2 = p3 - p2;
+        auto const e3 = p1 - p3;
+
+        float averageLength = (e1.getLength() + e2.getLength() + e3.getLength()) / 3.0f;
+        float padding = averageLength * (paddingPercent / 100.f);
+        auto centroid = (p1 + p2 + p3) / 3.0;
+
+        p1 += (p1 - centroid).normalize() * padding;
+        p2 += (p2 - centroid).normalize() * padding;
+        p3 += (p3 - centroid).normalize() * padding;
+    }
+
+    auto const pos = (p3 + p2) / 2.0;
+    auto const mat = Mat2(p2 - p1, p3 - p1) * Mat2::fromAngle(M_PI * -0.5);
+    Point const i = mat.data[0];
+    Point const j = mat.data[1];
+    auto const iAngle = i.angleTo({ 1.0, 0.0 });
+    auto const jAngle = j.angleTo({ 0.0, 1.0 });
+    auto const iLen = i.getLength();
+    auto const jLen = j.getLength();
+
+    if (iLen < 0.001f || jLen < 0.001f) return Err("Scale too small"); // Prevent scale reset
+
+    auto object = editorLayer->createObject(TRIANGLE_OBJECT_ID, pos * 30.0, false);
+
+    object->setRotationX(std::fmod(jAngle * 180.0f / M_PI + 360.f, 360.f));
+    object->setRotationY(std::fmod(iAngle * 180.0f / M_PI + 360.f, 360.f));
+    object->updateCustomScaleX(iLen);
+    object->updateCustomScaleY(jLen);
 
     if (object->m_baseColor) {
         object->m_baseColor->m_colorID = colorID;

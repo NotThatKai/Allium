@@ -189,5 +189,9 @@ namespace allium {
 
         geode::Result<GameObject*> addAsGameObject(LevelEditorLayer* editorLayer, int colorID) const override;
         geode::Result<> drawIntoDrawNode(DrawNodeExtension* node, cocos2d::ccColor3B color) const override;
+
+    private:
+        geode::Result<GameObject*> addAsIsoscelesGameObject(LevelEditorLayer* editorLayer, int colorID) const;
+        geode::Result<GameObject*> addAsRightGameObject(LevelEditorLayer* editorLayer, int colorID) const;
     };
 }
